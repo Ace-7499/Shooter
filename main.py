@@ -1,3 +1,4 @@
+# Import 一些滚木库
 import pygame
 import random
 import math
@@ -13,24 +14,52 @@ from collision_manager import (
     handle_bullet_collisions,
     handle_missile_collisions,
     handle_penetrating_collisions,
-    handle_player_collisions,
+    player_hit_enemy,
     handle_powerup_collisions
 )
+from milestones import process_milestones
+from high_score import load_highscore, save_highscore
 
+# 一些初始化
 pygame.init()
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Shooter")
 clock = pygame.time.Clock()
+
+# 字体的性能优化
+_font_cache = {}
+
+def get_font(size, bold = True):
+    key = (size, bold)
+    if key not in _font_cache:
+        _font_cache[key] = pygame.font.SysFont("Arial", size, bold=bold)
+    return _font_cache[key]
 
 def draw_text(surface, text, size, x, y, color=WHITE):
     font = pygame.font.SysFont("Arial", size, bold=True)
     label = font.render(text, True, color)
     surface.blit(label, (x, y))
 
+# 里程碑优化
+milestones = {
+    'next_missile': MISSILE_MILESTONE_STEP,
+    'next_pierce': PIERCE_MILESTONE_STEP,
+    'next_clone': CLONE_SCORE_INTERVAL,
+    'missile_count': 0,
+}
+
+# 暂停
+paused = False
+
+# Best score
+high_score = load_highscore()
+
 def main():
     running = True
     game_over = False
+    paused = False
     score = 0
+    high_score = load_highscore()
     next_missile_score = MISSILE_MILESTONE_STEP
     next_pierce_score = PIERCE_MILESTONE_STEP
     missile_milestone_count = 0
@@ -63,6 +92,10 @@ def main():
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE and not game_over:
+                    paused = not paused
+
             if game_over and event.type == pygame.KEYDOWN and event.key == pygame.K_r:
                 game_over = False
                 score = 0
@@ -88,7 +121,7 @@ def main():
 
         # ---------- 按键控制 ----------
         keys = pygame.key.get_pressed()
-        if not game_over:
+        if not game_over and not paused:
             dx = 0
             if keys[pygame.K_LEFT] or keys[pygame.K_a]:
                 dx = -player.speed
@@ -108,26 +141,14 @@ def main():
                 cx = player.x + player.width // 2
                 cy = player.y + player.height // 2
                 shockwaves.append(Shockwave(cx, cy))
+
                 for e in enemies[:]:
-                    dist = math.hypot(e.x - cx, e.y - cy)
-                    if dist <= SHOCKWAVE_RADIUS:
+                    if math.hypot(e.x - cx, e.y - cy) <= SHOCKWAVE_RADIUS:
                         explosions.append(Explosion(e.x + e.width//2, e.y + e.height//2))
                         enemies.remove(e)
-                        points = 2 * ENEMY_SCORE_BASE if double_score_timer > 0 else ENEMY_SCORE_BASE
-                        score += points
-                        # 冲击波杀死敌人也触发里程碑
-                        while score >= next_missile_score:
-                            missiles.append(Missile())
-                            next_missile_score += MISSILE_MILESTONE_STEP
-                            missile_milestone_count += 1
-                            if missile_milestone_count >= 3:
-                                powerups.append(PowerUp(force_type=POWERUP_MISSILE))
-                                missile_milestone_count = 0
-                        while score >= next_pierce_score:
-                            penetrating_bullets.append(
-                                PenetratingBullet(player.x + player.width//2, player.y)
-                            )
-                            next_pierce_score += PIERCE_MILESTONE_STEP
+                        score += 2 * ENEMY_SCORE_BASE if double_score_timer > 0 else ENEMY_SCORE_BASE
+
+                process_milestones(score, player, missiles, penetrating_bullets, powerups, clones, milestones)
                 shockwave_cooldown = SHOCKWAVE_COOLDOWN
 
         # 冷却递减
@@ -137,7 +158,7 @@ def main():
             shockwave_cooldown -= 1
 
         # ---------- 游戏更新 ----------
-        if not game_over:
+        if not game_over and not paused:
             # 计时器
             if rapid_timer > 0:
                 rapid_timer -= 1
@@ -200,8 +221,12 @@ def main():
             score += handle_missile_collisions(missiles, enemies, double_score_timer, explosions)
             score += handle_penetrating_collisions(penetrating_bullets, enemies, double_score_timer, explosions)
 
-            if handle_player_collisions(player, enemies):
-                game_over = True
+            if player_hit_enemy(player, enemies):
+                if not game_over:
+                    game_over = True
+                    if score > high_score:
+                        high_score = score
+                        save_highscore(high_score)
 
             # 道具碰撞（玩家 + 分身）
             rapid_timer, double_score_timer = handle_powerup_collisions(
@@ -209,18 +234,20 @@ def main():
             )
 
             # ---------- 里程碑检查 ----------
-            while score >= next_missile_score:
-                missiles.append(Missile())
-                next_missile_score += MISSILE_MILESTONE_STEP
-                missile_milestone_count += 1
-                if missile_milestone_count >= 3:
-                    powerups.append(PowerUp(force_type=POWERUP_MISSILE))
-                    missile_milestone_count = 0
-            while score >= next_pierce_score:
-                penetrating_bullets.append(
-                    PenetratingBullet(player.x + player.width // 2, player.y)
-                )
-                next_pierce_score += PIERCE_MILESTONE_STEP
+            # while score >= next_missile_score:
+            #     missiles.append(Missile())
+            #     next_missile_score += MISSILE_MILESTONE_STEP
+            #     missile_milestone_count += 1
+            #     if missile_milestone_count >= 3:
+            #         powerups.append(PowerUp(force_type=POWERUP_MISSILE))
+            #         missile_milestone_count = 0
+            # while score >= next_pierce_score:
+            #     penetrating_bullets.append(
+            #         PenetratingBullet(player.x + player.width // 2, player.y)
+            #     )
+            #     next_pierce_score += PIERCE_MILESTONE_STEP
+
+            process_milestones(score, player, missiles, penetrating_bullets, powerups, clones, milestones)
 
             # 克隆生成（交替前方和侧边）
             while score >= next_clone_score:
@@ -277,6 +304,10 @@ def main():
         if game_over:
             draw_text(screen, "GAME OVER", 50, WIDTH//2-140, HEIGHT//2-40, RED)
             draw_text(screen, "Press R to Restart", 30, WIDTH//2-120, HEIGHT//2+20)
+        if paused:
+            draw_text(screen, "PAUSED", 50, WIDTH//2 - 100, HEIGHT//2 - 40, WHITE)
+            draw_text(screen, "Press Esc to resume", 24, WIDTH//2 - 110, HEIGHT//2 + 20)
+        draw_text(screen, f"Best: {high_score}", 20, WIDTH - 180, 10, YELLOW)
 
         pygame.display.flip()
 

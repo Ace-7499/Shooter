@@ -53,7 +53,7 @@ class Clone:
         # 计算当前攻击间隔（射速加成时缩短）
         current_interval = self.attack_interval
         if rapid_timer > 0:
-            current_interval = 3   # 加速后每4帧射一发
+            current_interval = 4   # 加速后每4帧射一发
 
         # 计时器增加
         self.timer += 1

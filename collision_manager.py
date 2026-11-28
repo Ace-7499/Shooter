@@ -2,6 +2,7 @@ import math
 from settings import *
 from effects import Explosion, Missile
 from powerup import PowerUp      # 如果需要，但此文件中未直接使用 PowerUp 类
+from high_score import save_highscore
 
 def handle_bullet_collisions(bullets, enemies, double_score_timer, explosions):
     """普通子弹碰撞，返回所得分数"""
@@ -50,7 +51,7 @@ def handle_penetrating_collisions(penetrating_bullets, enemies, double_score_tim
                     break
     return score_gain
 
-def handle_player_collisions(player, enemies):
+def player_hit_enemy(player, enemies):
     """玩家与敌人碰撞，返回是否游戏结束"""
     for e in enemies:
         if player.rect.colliderect(e.rect):
@@ -67,7 +68,7 @@ def handle_powerup_collisions(player, powerups, rapid_timer, double_score_timer,
             elif p.type == POWERUP_DOUBLE:
                 double_score_timer = EFFECT_DURATION
             elif p.type == POWERUP_MISSILE:
-                for _ in range(5):
+                for _ in range(20):
                     missiles.append(Missile())
             powerups.remove(p)
 
@@ -80,7 +81,7 @@ def handle_powerup_collisions(player, powerups, rapid_timer, double_score_timer,
                 elif p.type == POWERUP_DOUBLE:
                     double_score_timer = EFFECT_DURATION
                 elif p.type == POWERUP_MISSILE:
-                    for _ in range(5):
+                    for _ in range(20):
                         missiles.append(Missile())
                 powerups.remove(p)
                 break   # 每个分身只吃一个道具

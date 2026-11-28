@@ -41,9 +41,9 @@ class Enemy:
 
         self.rect = pygame.Rect(self.x, self.y, self.width, self.height)
 
-    def move(self, target_x=None, target_y=None):
+    def move(self, target_x = None, target_y = None):
         if self.type == ENEMY_HOMING:
-            if target_x is not None and target_y is not None:
+            if target_x != None and target_y != None:
                 dx = target_x - self.x
                 dy = target_y - self.y
                 dist = math.hypot(dx, dy)
