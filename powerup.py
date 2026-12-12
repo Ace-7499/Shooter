@@ -2,6 +2,15 @@ import pygame
 import random
 from settings import *
 
+_letter_cache = {}
+
+def _get_letter_surface(letter):
+    if letter not in _letter_cache:
+        font = pygame.font.SysFont("Arial", 18, bold=True)
+        _letter_cache[letter] = font.render(letter, True, WHITE)
+    return _letter_cache[letter]
+
+
 class PowerUp:
     def __init__(self, force_type=None):
         self.width = 28
@@ -31,10 +40,9 @@ class PowerUp:
             color = PURPLE
             letter = "M"
         pygame.draw.rect(surface, color, self.rect, border_radius=6)
-        font = pygame.font.SysFont("Arial", 18, bold=True)
-        text = font.render(letter, True, WHITE)
-        text_rect = text.get_rect(center=self.rect.center)
-        surface.blit(text, text_rect)
+        text_surf = _get_letter_surface(letter)
+        text_rect = text_surf.get_rect(center=self.rect.center)
+        surface.blit(text_surf, text_rect)
 
     def off_screen(self):
         return self.y > HEIGHT

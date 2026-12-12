@@ -5,7 +5,7 @@ from settings import *
 
 # ---------- 爆炸粒子 ----------
 class Particle:
-    def __init__(self, x, y, color=None, size_range=(4, 10)):
+    def __init__(self, x, y, color=None, size_range=(4, 10), life_range=(20, 40)):
         self.x = x
         self.y = y
         self.size = random.randint(*size_range)
@@ -13,7 +13,7 @@ class Particle:
         speed = random.uniform(2, 5)
         self.vx = math.cos(angle) * speed
         self.vy = math.sin(angle) * speed
-        self.life = random.randint(20, 40)
+        self.life = random.randint(*life_range)
         self.color = color if color else random.choice([RED, ORANGE, YELLOW])
 
     def update(self):
@@ -123,16 +123,20 @@ class Missile:
         self.rect.x = self.x
         self.rect.y = self.y
 
-        if random.random() < 0.6:
+        if random.random() < 0.5:
             self.trail.append(Particle(
                 self.x + self.width//2,
                 self.y + self.height//2,
                 color=random.choice([(255, 215, 0), ORANGE, YELLOW]),
-                size_range=(2, 5)
+                size_range=(2, 5),
+                life_range=(5, 10)        # ← 直接用参数，不用再手动 p.life
             ))
-        for p in self.trail:
+            if len(self.trail) > MAX_TRAIL:
+                self.trail.pop(0)
+
+        for p in self.trail:              # ← 必须恢复：让粒子移动、life 递减
             p.update()
-        self.trail = [p for p in self.trail if p.alive()]
+        self.trail = [p for p in self.trail if p.alive()]   # ← 必须恢复：寿命到期清掉
 
     def draw(self, surface):
         for p in self.trail:
@@ -225,13 +229,17 @@ class PenetratingBullet:
         self.rect.y = self.y
 
         # 拖尾粒子
-        if random.random() < 0.5:
+        if random.random() < 0.4:
             self.trail.append(Particle(
                 self.x + self.width//2,
                 self.y + self.height//2,
                 color=random.choice([(255, 215, 0), ORANGE, YELLOW]),
-                size_range=(2, 4)
+                size_range=(2, 4),
+                life_range=(5, 10)
             ))
+            if len(self.trail) > MAX_TRAIL:
+                self.trail.pop(0)
+
         for p in self.trail:
             p.update()
         self.trail = [p for p in self.trail if p.alive()]
