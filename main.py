@@ -21,8 +21,22 @@ from milestones import process_milestones
 from high_score import load_highscore, save_highscore
 from combo import ComboTracker
 
-# 一些初始化
+# Sound —— pre_init 必须在 pygame.init() 之前！
+pygame.mixer.pre_init(44100, -16, 2, 512)
 pygame.init()
+
+from sound import (
+    sfx_shoot, sfx_explosion, sfx_pickup,
+    sfx_shockwave, sfx_combo, sfx_game_over
+)
+
+SND_SHOOT = sfx_shoot()
+SND_EXPLODE = sfx_explosion()
+SND_PICKUP = sfx_pickup()
+SND_SHOCKWAVE = sfx_shockwave()
+SND_COMBO = sfx_combo()
+SND_GAME_OVER = sfx_game_over()
+
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Shooter")
 clock = pygame.time.Clock()
@@ -30,18 +44,18 @@ clock = pygame.time.Clock()
 # 字体的性能优化
 _font_cache = {}
 
-def get_font(size, bold = True):
+def get_font(size, bold=True):
     key = (size, bold)
     if key not in _font_cache:
         _font_cache[key] = pygame.font.SysFont("Arial", size, bold=bold)
     return _font_cache[key]
 
 def draw_text(surface, text, size, x, y, color=WHITE):
-    font = get_font(size)   # ← 用缓存
+    font = get_font(size)
     label = font.render(text, True, color)
     surface.blit(label, (x, y))
 
-# 里程碑优化
+# 里程碑
 milestones = {
     'next_missile': MISSILE_MILESTONE_STEP,
     'next_pierce': PIERCE_MILESTONE_STEP,
@@ -67,7 +81,6 @@ def main():
     clones = []
 
     enemy_spawn_timer = 0
-    enemy_spawn_delay = 40
     powerup_spawn_timer = 0
     powerup_spawn_delay = 150
 
@@ -82,6 +95,7 @@ def main():
         clock.tick(60)
 
         frame_gain = 0
+        killed_this_frame = False     # ← 新增：本帧是否杀过敌人（用于爆炸音限流）
 
         # ---------- 事件 ----------
         for event in pygame.event.get():
@@ -131,6 +145,7 @@ def main():
                 bx = player.x + player.width // 2
                 by = player.y
                 bullets.append(Bullet(bx, by))
+                SND_SHOOT.play()
                 shoot_cooldown = current_delay
 
             # 冲击波
@@ -138,13 +153,15 @@ def main():
                 cx = player.x + player.width // 2
                 cy = player.y + player.height // 2
                 shockwaves.append(Shockwave(cx, cy))
+                SND_SHOCKWAVE.play()
 
                 for e in enemies[:]:
                     if math.hypot(e.x - cx, e.y - cy) <= SHOCKWAVE_RADIUS:
-                        explosions.append(Explosion(e.x + e.width//2, e.y + e.height//2))
+                        explosions.append(Explosion(e.x + e.width // 2, e.y + e.height // 2))
                         enemies.remove(e)
                         points = 2 * ENEMY_SCORE_BASE if double_score_timer > 0 else ENEMY_SCORE_BASE
-                        frame_gain += points                     # ← 改这一行
+                        frame_gain += points
+                        killed_this_frame = True     # ← 不再在这里 play，统一播一次
 
                 shockwave_cooldown = SHOCKWAVE_COOLDOWN
 
@@ -168,7 +185,7 @@ def main():
                 if b.off_screen():
                     bullets.remove(b)
 
-            # 动态计算生成延迟：基础40帧，每1000分减2帧，最低10帧
+            # 动态生成延迟
             current_spawn_delay = max(10, 40 - (score // 1000) * 2)
 
             enemy_spawn_timer += 5
@@ -210,31 +227,56 @@ def main():
                 if pb.off_screen() or pb.pierce_count <= 0:
                     penetrating_bullets.remove(pb)
 
-            # 克隆更新（含自爆、子弹碰撞、挡伤害）
-            frame_gain += update_clones(clones, enemies, double_score_timer, explosions, rapid_timer)
+            # 克隆更新
+            gain = update_clones(clones, enemies, double_score_timer, explosions, rapid_timer)
+            if gain > 0:
+                frame_gain += gain
+                killed_this_frame = True
 
-            # ---------- 碰撞检测（统一调用管理器） ----------
-            frame_gain += handle_bullet_collisions(bullets, enemies, double_score_timer, explosions)
-            frame_gain += handle_missile_collisions(missiles, enemies, double_score_timer, explosions)
-            frame_gain += handle_penetrating_collisions(penetrating_bullets, enemies, double_score_timer, explosions)
+            # 子弹 / 导弹 / 穿透碰撞
+            gain = handle_bullet_collisions(bullets, enemies, double_score_timer, explosions)
+            if gain > 0:
+                frame_gain += gain
+                killed_this_frame = True
 
+            gain = handle_missile_collisions(missiles, enemies, double_score_timer, explosions)
+            if gain > 0:
+                frame_gain += gain
+                killed_this_frame = True
+
+            gain = handle_penetrating_collisions(penetrating_bullets, enemies, double_score_timer, explosions)
+            if gain > 0:
+                frame_gain += gain
+                killed_this_frame = True
+
+            # 玩家撞敌人
             if player_hit_enemy(player, enemies):
                 if not game_over:
                     game_over = True
+                    SND_GAME_OVER.play()
                     if score > high_score:
                         high_score = score
                         save_highscore(high_score)
 
-            # 道具碰撞（玩家 + 分身）
-            rapid_timer, double_score_timer = handle_powerup_collisions(
+            # 道具碰撞
+            rapid_timer, double_score_timer, picked = handle_powerup_collisions(
                 player, powerups, rapid_timer, double_score_timer, missiles, clones
             )
+            if picked:
+                SND_PICKUP.play()
 
-            # ---------- Combo 结算 ----------
+            # 爆炸音效：一帧最多响一次
+            if killed_this_frame:
+                SND_EXPLODE.play()
+
+            # Combo 结算
             base_per_kill = ENEMY_SCORE_BASE * (2 if double_score_timer > 0 else 1)
             kills = frame_gain // base_per_kill if frame_gain > 0 else 0
 
+            old_multiplier = combo.multiplier
             multiplier = combo.feed(kills)
+            if multiplier > old_multiplier:
+                SND_COMBO.play()
             score += frame_gain * multiplier
 
             process_milestones(score, player, missiles, penetrating_bullets, powerups, clones, milestones)
@@ -275,37 +317,34 @@ def main():
         draw_text(screen, f"Missile milestone: {milestones['missile_count']}/3", 18, 10, 36, PURPLE)
         y_offset = 60
         if rapid_timer > 0:
-            draw_text(screen, f"RAPID: {rapid_timer//60+1}s", 20, 10, y_offset, BLUE)
+            draw_text(screen, f"RAPID: {rapid_timer // 60 + 1}s", 20, 10, y_offset, BLUE)
             y_offset += 25
         if double_score_timer > 0:
-            draw_text(screen, f"DOUBLE: {double_score_timer//60+1}s", 20, 10, y_offset, GREEN)
+            draw_text(screen, f"DOUBLE: {double_score_timer // 60 + 1}s", 20, 10, y_offset, GREEN)
             y_offset += 25
         if shockwave_cooldown > 0:
-            draw_text(screen, f"SHOCKWAVE: {shockwave_cooldown//60+1}s", 20, 10, y_offset, CYAN)
+            draw_text(screen, f"SHOCKWAVE: {shockwave_cooldown // 60 + 1}s", 20, 10, y_offset, CYAN)
 
         if game_over:
-            draw_text(screen, "GAME OVER", 50, WIDTH//2-140, HEIGHT//2-40, RED)
-            draw_text(screen, "Press R to Restart", 30, WIDTH//2-120, HEIGHT//2+20)
+            draw_text(screen, "GAME OVER", 50, WIDTH // 2 - 140, HEIGHT // 2 - 40, RED)
+            draw_text(screen, "Press R to Restart", 30, WIDTH // 2 - 120, HEIGHT // 2 + 20)
         if paused:
-            draw_text(screen, "PAUSED", 50, WIDTH//2 - 100, HEIGHT//2 - 40, WHITE)
-            draw_text(screen, "Press Esc to resume", 24, WIDTH//2 - 110, HEIGHT//2 + 20)
+            draw_text(screen, "PAUSED", 50, WIDTH // 2 - 100, HEIGHT // 2 - 40, WHITE)
+            draw_text(screen, "Press Esc to resume", 24, WIDTH // 2 - 110, HEIGHT // 2 + 20)
         draw_text(screen, f"Best: {high_score}", 20, WIDTH - 180, 10, YELLOW)
 
-        # ---------- Combo UI ----------
+        # Combo UI
         if combo.count >= 3:
-            color = ORANGE if combo.multiplier < 5 else RED
+            color = ORANGE if combo.multiplier < 4 else RED
             bar_w = 220
             bar_h = 8
             bar_x = WIDTH - bar_w - 20
             bar_y = 70
             ratio = combo.timer / combo.window
 
-            # 文本
             draw_text(screen, f"COMBO x{combo.multiplier}  ({combo.count})",
-                    22, WIDTH - bar_w - 20, 40, color)
-            # 进度条底
+                      22, WIDTH - bar_w - 20, 40, color)
             pygame.draw.rect(screen, (60, 60, 60), (bar_x, bar_y, bar_w, bar_h))
-            # 进度条填充
             pygame.draw.rect(screen, color, (bar_x, bar_y, int(bar_w * ratio), bar_h))
 
         pygame.display.flip()

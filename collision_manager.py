@@ -3,6 +3,10 @@ from settings import *
 from effects import Explosion, Missile
 from powerup import PowerUp      # 如果需要，但此文件中未直接使用 PowerUp 类
 from high_score import save_highscore
+from sound import sfx_explosion, sfx_shockwave
+
+# Sound
+
 
 def handle_bullet_collisions(bullets, enemies, double_score_timer, explosions):
     """普通子弹碰撞，返回所得分数"""
@@ -59,7 +63,9 @@ def player_hit_enemy(player, enemies):
     return False
 
 def handle_powerup_collisions(player, powerups, rapid_timer, double_score_timer, missiles, clones):
-    """处理玩家和分身的道具碰撞，返回更新后的定时器"""
+    """处理玩家和分身的道具碰撞，返回更新后的定时器和是否吃到道具"""
+    picked = False
+
     # ---- 玩家与道具碰撞 ----
     for p in powerups[:]:
         if player.rect.colliderect(p.rect):
@@ -71,6 +77,7 @@ def handle_powerup_collisions(player, powerups, rapid_timer, double_score_timer,
                 for _ in range(20):
                     missiles.append(Missile())
             powerups.remove(p)
+            picked = True
 
     # ---- 分身与道具碰撞 ----
     for c in clones[:]:
@@ -84,6 +91,7 @@ def handle_powerup_collisions(player, powerups, rapid_timer, double_score_timer,
                     for _ in range(20):
                         missiles.append(Missile())
                 powerups.remove(p)
-                break   # 每个分身只吃一个道具
+                picked = True
+                break
 
-    return rapid_timer, double_score_timer
+    return rapid_timer, double_score_timer, picked
