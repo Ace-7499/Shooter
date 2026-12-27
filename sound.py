@@ -40,10 +40,10 @@ def sfx_shockwave():
     n = int(SAMPLE_RATE * dur)
     t = np.arange(n) / SAMPLE_RATE
     low = np.sin(2 * np.pi * 80 * t)
-    noise = np.random.uniform(-1, 1, n) * 0.2
+    noise = np.random.uniform(-1, 1, n) * 0.9
     raw = low + noise
-    env = np.linspace(1, 0, n) ** 1.2
-    return _to_sound(raw * env, 1.00)
+    env = np.linspace(1, 0, n) ** 1.5
+    return _to_sound(raw * env, 1.5)
 
 def sfx_combo():
     dur = 0.12
@@ -61,4 +61,4 @@ def sfx_game_over():
     freq = np.linspace(600, 200, n)
     raw = np.sign(np.sin(2 * np.pi * freq * t))
     env = np.linspace(1, 0, n) ** 0.5
-    return _to_sound(raw * env, 0.40)
+    return _to_sound(raw * env, 0.20)

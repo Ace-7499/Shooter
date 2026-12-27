@@ -1,5 +1,6 @@
-# Import 一些滚木库
 import pygame
+pygame.mixer.pre_init(44100, -16, 2, 512)   # 必须在 mixer.init 之前！
+
 import random
 import math
 from settings import *
@@ -21,8 +22,6 @@ from milestones import process_milestones
 from high_score import load_highscore, save_highscore
 from combo import ComboTracker
 
-# Sound —— pre_init 必须在 pygame.init() 之前！
-pygame.mixer.pre_init(44100, -16, 2, 512)
 pygame.init()
 
 from sound import (
@@ -41,7 +40,6 @@ screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Shooter")
 clock = pygame.time.Clock()
 
-# 字体的性能优化
 _font_cache = {}
 
 def get_font(size, bold=True):
@@ -55,13 +53,13 @@ def draw_text(surface, text, size, x, y, color=WHITE):
     label = font.render(text, True, color)
     surface.blit(label, (x, y))
 
-# 里程碑
 milestones = {
     'next_missile': MISSILE_MILESTONE_STEP,
     'next_pierce': PIERCE_MILESTONE_STEP,
     'next_clone': CLONE_SCORE_INTERVAL,
     'missile_count': 0,
 }
+
 
 def main():
     running = True
@@ -73,6 +71,7 @@ def main():
     player = Player()
     bullets = []
     enemies = []
+    enemy_bullets = []          # ← 新增
     powerups = []
     explosions = []
     shockwaves = []
@@ -95,7 +94,7 @@ def main():
         clock.tick(60)
 
         frame_gain = 0
-        killed_this_frame = False     # ← 新增：本帧是否杀过敌人（用于爆炸音限流）
+        killed_this_frame = False
 
         # ---------- 事件 ----------
         for event in pygame.event.get():
@@ -117,6 +116,7 @@ def main():
                 player = Player()
                 bullets.clear()
                 enemies.clear()
+                enemy_bullets.clear()          # ← 新增
                 powerups.clear()
                 explosions.clear()
                 shockwaves.clear()
@@ -161,11 +161,10 @@ def main():
                         enemies.remove(e)
                         points = 2 * ENEMY_SCORE_BASE if double_score_timer > 0 else ENEMY_SCORE_BASE
                         frame_gain += points
-                        killed_this_frame = True     # ← 不再在这里 play，统一播一次
+                        killed_this_frame = True
 
                 shockwave_cooldown = SHOCKWAVE_COOLDOWN
 
-        # 冷却递减
         if shoot_cooldown > 0:
             shoot_cooldown -= 1
         if shockwave_cooldown > 0:
@@ -173,13 +172,12 @@ def main():
 
         # ---------- 游戏更新 ----------
         if not game_over and not paused:
-            # 计时器
             if rapid_timer > 0:
                 rapid_timer -= 1
             if double_score_timer > 0:
                 double_score_timer -= 1
 
-            # 子弹移动
+            # 玩家子弹移动
             for b in bullets[:]:
                 b.move()
                 if b.off_screen():
@@ -197,13 +195,20 @@ def main():
                 enemies.append(Enemy(enemy_type))
                 enemy_spawn_timer = 0
 
-            # 敌人移动
+            # 敌人移动（传入 player 和 enemy_bullets）
             ptx = player.x + player.width // 2
             pty = player.y + player.height // 2
             for e in enemies[:]:
-                e.move(target_x=ptx, target_y=pty)
+                e.move(target_x=ptx, target_y=pty,
+                       player=player, enemy_bullets=enemy_bullets)
                 if e.off_screen():
                     enemies.remove(e)
+
+            # 敌人子弹移动
+            for eb in enemy_bullets[:]:
+                eb.move()
+                if eb.off_screen():
+                    enemy_bullets.remove(eb)
 
             # 道具生成和移动
             powerup_spawn_timer += 5
@@ -258,6 +263,17 @@ def main():
                         high_score = score
                         save_highscore(high_score)
 
+            # 玩家被敌人子弹击中
+            if not game_over:
+                for eb in enemy_bullets:
+                    if player.rect.colliderect(eb.rect):
+                        game_over = True
+                        SND_GAME_OVER.play()
+                        if score > high_score:
+                            high_score = score
+                            save_highscore(high_score)
+                        break
+
             # 道具碰撞
             rapid_timer, double_score_timer, picked = handle_powerup_collisions(
                 player, powerups, rapid_timer, double_score_timer, missiles, clones
@@ -299,6 +315,8 @@ def main():
 
         for b in bullets:
             b.draw(screen)
+        for eb in enemy_bullets:          # ← 新增
+            eb.draw(screen)
         for p in powerups:
             p.draw(screen)
         for m in missiles:
@@ -330,7 +348,7 @@ def main():
             draw_text(screen, "Press R to Restart", 30, WIDTH // 2 - 120, HEIGHT // 2 + 20)
         if paused:
             draw_text(screen, "PAUSED", 50, WIDTH // 2 - 100, HEIGHT // 2 - 40, WHITE)
-            draw_text(screen, "Press Esc to resume", 24, WIDTH // 2 - 110, HEIGHT // 2 + 20)
+            draw_text(screen, "Press Esc to resume", 24, WIDTH // 2 - 115, HEIGHT // 2 + 20)
         draw_text(screen, f"Best: {high_score}", 20, WIDTH - 180, 10, YELLOW)
 
         # Combo UI
@@ -350,6 +368,7 @@ def main():
         pygame.display.flip()
 
     pygame.quit()
+
 
 if __name__ == "__main__":
     main()

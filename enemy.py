@@ -2,6 +2,12 @@ import pygame
 import random
 import math
 from settings import *
+from bullet import EnemyBullet
+from sound import sfx_shoot
+
+pygame.mixer.init()
+SFX_SHOOT = sfx_shoot()
+
 
 class Enemy:
     def __init__(self, enemy_type=ENEMY_NORMAL):
@@ -19,6 +25,7 @@ class Enemy:
 
         if self.type == ENEMY_HOMING:
             self.speed = 2.0
+            # 不发射子弹
         elif self.type == ENEMY_DRUNK:
             self.circle_center_x = self.x
             self.circle_center_y = self.y
@@ -36,14 +43,16 @@ class Enemy:
             self.hp = 3
             self.max_hp = 3
             self.drift = random.uniform(-0.5, 0.5)
-        else:  # NORMAL
+        else:  # NORMAL —— 负责发射子弹
             self.speed = random.randint(3, 7)
+            self.shoot_timer = 0
+            self.shoot_interval = 50        # 每 30 帧（0.5 秒）开一枪
 
         self.rect = pygame.Rect(self.x, self.y, self.width, self.height)
 
-    def move(self, target_x = None, target_y = None):
+    def move(self, target_x=None, target_y=None, player=None, enemy_bullets=None):
         if self.type == ENEMY_HOMING:
-            if target_x != None and target_y != None:
+            if target_x is not None and target_y is not None:
                 dx = target_x - self.x
                 dy = target_y - self.y
                 dist = math.hypot(dx, dy)
@@ -55,11 +64,13 @@ class Enemy:
                 self.speed += 0.05
                 if self.speed > 10:
                     self.speed = 10
+
         elif self.type == ENEMY_DRUNK:
             self.circle_center_y += self.fall_speed
             self.angle += self.angular_speed
             self.x = self.circle_center_x + math.cos(self.angle) * self.circle_radius
             self.y = self.circle_center_y + math.sin(self.angle) * self.circle_radius
+
         elif self.type == ENEMY_TORNADO:
             if target_x is not None and target_y is not None:
                 desired_angle = math.atan2(target_y - self.y, target_x - self.x)
@@ -70,13 +81,26 @@ class Enemy:
                 self.y += math.sin(move_angle) * self.speed
             else:
                 self.y += self.speed
+
         elif self.type == ENEMY_HEAVY:
             self.y += self.speed
             self.x += self.drift
             if self.x < 0 or self.x > WIDTH - self.width:
                 self.drift *= -1
+
         else:  # NORMAL
             self.y += self.speed
+
+            # ---- NORMAL 敌人发射子弹：直线向下（和玩家子弹对称）----
+            if enemy_bullets is not None:
+                self.shoot_timer += 1
+                if self.shoot_timer >= self.shoot_interval:
+                    enemy_bullets.append(
+                        EnemyBullet(self.x + self.width // 2,
+                                    self.y + self.height // 2)
+                    )
+                    SFX_SHOOT.play()
+                    self.shoot_timer = 0
 
         self.rect.x = self.x
         self.rect.y = self.y
@@ -91,8 +115,7 @@ class Enemy:
 
     def draw(self, surface):
         draw_color = WHITE if self.flash_timer > 0 else self.color
-        
-        # 所有敌人都画成矩形（统一形状）
+
         pygame.draw.rect(surface, draw_color, self.rect)
 
         # 重装敌人绘制血条
